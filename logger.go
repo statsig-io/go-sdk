@@ -143,8 +143,8 @@ func (l *logger) logGateExposure(
 	context *evalContext,
 ) *ExposureEvent {
 	exposureKey := l.createExposureKey(EntityGate, gateName, res, &user, "", "")
-	// Disabled evaluations must leave the dedupe key available for a later exposure.
-	shouldDedupe := (context == nil || !context.DisableLogExposures) && l.shouldDedupeExposure(exposureKey)
+	exposureLoggingEnabled := context == nil || !context.DisableLogExposures
+	shouldDedupe := exposureLoggingEnabled && l.shouldDedupeExposure(exposureKey)
 	shouldLog, samplingRate, shadowLogged, samplingMode := l.determineSampling(gateName, res, exposureKey)
 
 	metadata := map[string]string{
@@ -170,7 +170,7 @@ func (l *logger) logGateExposure(
 	l.addDeviceMetadataToExposureEvent(evt, res.DerivedDeviceMetadata)
 	l.addSamplingMetadataToExposureEvent(evt, samplingRate, shadowLogged, samplingMode)
 
-	if !shouldDedupe && shouldLog && (context == nil || !context.DisableLogExposures) {
+	if !shouldDedupe && shouldLog && exposureLoggingEnabled {
 		l.logExposure(*evt)
 	}
 
@@ -231,8 +231,8 @@ func (l *logger) logConfigExposure(
 	context *evalContext,
 ) *ExposureEvent {
 	exposureKey := l.createExposureKey(EntityConfig, configName, res, &user, "", "")
-	// Disabled evaluations must leave the dedupe key available for a later exposure.
-	shouldDedupe := (context == nil || !context.DisableLogExposures) && l.shouldDedupeExposure(exposureKey)
+	exposureLoggingEnabled := context == nil || !context.DisableLogExposures
+	shouldDedupe := exposureLoggingEnabled && l.shouldDedupeExposure(exposureKey)
 	shouldLog, samplingRate, shadowLogged, samplingMode := l.determineSampling(configName, res, exposureKey)
 
 	metadata := map[string]string{
@@ -256,7 +256,7 @@ func (l *logger) logConfigExposure(
 	l.addDeviceMetadataToExposureEvent(evt, res.DerivedDeviceMetadata)
 	l.addSamplingMetadataToExposureEvent(evt, samplingRate, shadowLogged, samplingMode)
 
-	if !shouldDedupe && shouldLog && (context == nil || !context.DisableLogExposures) {
+	if !shouldDedupe && shouldLog && exposureLoggingEnabled {
 		l.logExposure(*evt)
 	}
 
@@ -307,14 +307,14 @@ func (l *logger) logLayerParameterExposure(
 		SecondaryExposures: exposures,
 	}
 	exposureKey := l.createExposureKey(EntityLayer, config.Name, evalResult, &user, parameterName, allocatedExperiment)
-	// Disabled evaluations must leave the dedupe key available for a later exposure.
-	shouldDedupe := (context == nil || !context.DisableLogExposures) && l.shouldDedupeExposure(exposureKey)
+	exposureLoggingEnabled := context == nil || !context.DisableLogExposures
+	shouldDedupe := exposureLoggingEnabled && l.shouldDedupeExposure(exposureKey)
 	shouldLog, samplingRate, shadowLogged, samplingMode := l.determineSampling(config.Name, evalResult, exposureKey)
 	l.addEvaluationDetailsToExposureEvent(evt, evalResult.EvaluationDetails)
 	l.addDeviceMetadataToExposureEvent(evt, evalResult.DerivedDeviceMetadata)
 	l.addSamplingMetadataToExposureEvent(evt, samplingRate, shadowLogged, samplingMode)
 
-	if !shouldDedupe && shouldLog && (context == nil || !context.DisableLogExposures) {
+	if !shouldDedupe && shouldLog && exposureLoggingEnabled {
 		l.logExposure(*evt)
 	}
 
