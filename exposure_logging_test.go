@@ -151,3 +151,90 @@ func TestExposureLogging(t *testing.T) {
 	defer testServer.Close()
 
 }
+
+// Disabled evaluations must not consume the next logged exposure's dedupe key.
+func TestDisabledEvaluationsPreserveLaterExposure(t *testing.T) {
+	cases := []struct {
+		name      string
+		disabled  func(*Client, User)
+		logged    func(*Client, User)
+		eventName ExposureEventName
+	}{
+		{"experiment", func(c *Client, u User) {
+			c.GetExperimentWithOptions(u, "sample_experiment", &GetExperimentOptions{DisableLogExposures: true})
+		}, func(c *Client, u User) { c.GetExperiment(u, "sample_experiment") }, ConfigExposureEventName},
+		{"manual_experiment", func(c *Client, u User) {
+			c.GetExperimentWithOptions(u, "sample_experiment", &GetExperimentOptions{DisableLogExposures: true})
+		}, func(c *Client, u User) { c.ManuallyLogExperimentExposure(u, "sample_experiment") }, ConfigExposureEventName},
+		{"gate", func(c *Client, u User) { c.CheckGateWithExposureLoggingDisabled(u, "always_on_gate") },
+			func(c *Client, u User) { c.CheckGate(u, "always_on_gate") }, GateExposureEventName},
+		{"config", func(c *Client, u User) { c.GetConfigWithExposureLoggingDisabled(u, "test_config") },
+			func(c *Client, u User) { c.GetConfig(u, "test_config") }, ConfigExposureEventName},
+		{"layer_parameter", func(c *Client, u User) {
+			layer := c.GetLayerWithExposureLoggingDisabled(u, "a_layer")
+			layer.GetString("experiment_param", "")
+		}, func(c *Client, u User) {
+			layer := c.GetLayer(u, "a_layer")
+			layer.GetString("experiment_param", "")
+		}, LayerExposureEventName},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, sequence := range []string{"disabled_first", "ordinary_only", "different_user", "logged_then_disabled"} {
+				t.Run(sequence, func(t *testing.T) {
+					received := make(chan map[string]interface{}, 16)
+					server := getTestServer(testServerOptions{
+						onLogEvent: func(events []map[string]interface{}) {
+							for _, event := range events {
+								received <- event
+							}
+						},
+					})
+					defer server.Close()
+					client := NewClientWithOptions("secret-key", &Options{
+						API:                  server.URL,
+						Environment:          Environment{Tier: "test"},
+						DisableIdList:        true,
+						OutputLoggerOptions:  getOutputLoggerOptionsForTest(t),
+						StatsigLoggerOptions: getStatsigLoggerOptionsForTest(t),
+					})
+					user := User{UserID: "some_user_id"}
+					want := 1
+					switch sequence {
+					case "disabled_first":
+						tc.disabled(client, user)
+						tc.disabled(client, user)
+						if got := len(client.logger.events); got != 0 {
+							t.Fatalf("disabled evaluations queued %d events", got)
+						}
+					case "different_user":
+						tc.logged(client, User{UserID: "another_user"})
+						want = 2
+					case "logged_then_disabled":
+						tc.logged(client, user)
+						tc.disabled(client, user)
+					}
+					tc.logged(client, user)
+					tc.logged(client, user)
+					client.Shutdown()
+					close(received)
+					got := 0
+					for event := range received {
+						if event["eventName"] == string(tc.eventName) {
+							got++
+							if tc.name == "manual_experiment" {
+								metadata := event["metadata"].(map[string]interface{})
+								if metadata["isManualExposure"] != "true" {
+									t.Error("manual exposure metadata missing")
+								}
+							}
+						}
+					}
+					if got != want {
+						t.Errorf("received %d exposures, want %d", got, want)
+					}
+				})
+			}
+		})
+	}
+}
